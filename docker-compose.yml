@@ -1,0 +1,149 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${CI_EVAL_DB_NAME:-ci_eval}
+      POSTGRES_USER: ${CI_EVAL_DB_USER:-ci_eval_user}
+      POSTGRES_PASSWORD: ${CI_EVAL_DB_PASSWORD:-ci_eval_local_pwd}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CI_EVAL_DB_USER:-ci_eval_user} -d ${CI_EVAL_DB_NAME:-ci_eval}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${CI_EVAL_S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${CI_EVAL_S3_SECRET_KEY:-minioadmin123}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${CI_EVAL_S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${CI_EVAL_S3_SECRET_KEY:-minioadmin123}
+      MINIO_BUCKET: ${CI_EVAL_S3_BUCKET:-ci-eval-artifacts}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
+      mc mb --ignore-existing local/$${MINIO_BUCKET} &&
+      echo 'MinIO bucket ready:' $${MINIO_BUCKET}
+      "
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      CI_EVAL_DB_BACKEND: postgres
+      CI_EVAL_DB_HOST: postgres
+      CI_EVAL_DB_NAME: ${CI_EVAL_DB_NAME:-ci_eval}
+      CI_EVAL_DB_USER: ${CI_EVAL_DB_USER:-ci_eval_user}
+      CI_EVAL_DB_PASSWORD: ${CI_EVAL_DB_PASSWORD:-ci_eval_local_pwd}
+      CI_EVAL_REDIS_HOST: redis
+      CI_EVAL_QUEUE_BACKEND: celery
+      CI_EVAL_S3_ENABLED: "true"
+      CI_EVAL_S3_ENDPOINT_URL: http://minio:9000
+      CI_EVAL_S3_PUBLIC_ENDPOINT_URL: ${CI_EVAL_S3_PUBLIC_ENDPOINT_URL:-http://localhost:9000}
+      CI_EVAL_S3_BUCKET: ${CI_EVAL_S3_BUCKET:-ci-eval-artifacts}
+      CI_EVAL_S3_ACCESS_KEY: ${CI_EVAL_S3_ACCESS_KEY:-minioadmin}
+      CI_EVAL_S3_SECRET_KEY: ${CI_EVAL_S3_SECRET_KEY:-minioadmin123}
+      CI_EVAL_RUNTIME_MODE: ${CI_EVAL_RUNTIME_MODE:-docker}
+    volumes:
+      - ./config:/app/config:ro
+      - ./environment:/app/environment:ro
+      - ./data:/app/data
+      - ./tasks.jsonl:/app/tasks.jsonl:ro
+    ports:
+      - "8000:8000"
+
+  worker:
+    build: .
+    command: >
+      celery -A ci_eval.service.celery_app:celery_app worker
+      -Q celery,cleanup -c ${WORKER_CONCURRENCY:-2} -l info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      CI_EVAL_DB_BACKEND: postgres
+      CI_EVAL_DB_HOST: postgres
+      CI_EVAL_DB_NAME: ${CI_EVAL_DB_NAME:-ci_eval}
+      CI_EVAL_DB_USER: ${CI_EVAL_DB_USER:-ci_eval_user}
+      CI_EVAL_DB_PASSWORD: ${CI_EVAL_DB_PASSWORD:-ci_eval_local_pwd}
+      CI_EVAL_REDIS_HOST: redis
+      CI_EVAL_QUEUE_BACKEND: celery
+      CI_EVAL_S3_ENABLED: "true"
+      CI_EVAL_S3_ENDPOINT_URL: http://minio:9000
+      CI_EVAL_S3_PUBLIC_ENDPOINT_URL: ${CI_EVAL_S3_PUBLIC_ENDPOINT_URL:-http://localhost:9000}
+      CI_EVAL_S3_BUCKET: ${CI_EVAL_S3_BUCKET:-ci-eval-artifacts}
+      CI_EVAL_S3_ACCESS_KEY: ${CI_EVAL_S3_ACCESS_KEY:-minioadmin}
+      CI_EVAL_S3_SECRET_KEY: ${CI_EVAL_S3_SECRET_KEY:-minioadmin123}
+      CI_EVAL_RUNTIME_MODE: ${CI_EVAL_RUNTIME_MODE:-docker}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./config:/app/config:ro
+      - ./environment:/app/environment:ro
+      - ./data:/app/data
+      - ./tasks.jsonl:/app/tasks.jsonl:ro
+
+  beat:
+    build: .
+    command: celery -A ci_eval.service.celery_app:celery_app beat -l info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      CI_EVAL_DB_BACKEND: postgres
+      CI_EVAL_DB_HOST: postgres
+      CI_EVAL_DB_NAME: ${CI_EVAL_DB_NAME:-ci_eval}
+      CI_EVAL_DB_USER: ${CI_EVAL_DB_USER:-ci_eval_user}
+      CI_EVAL_DB_PASSWORD: ${CI_EVAL_DB_PASSWORD:-ci_eval_local_pwd}
+      CI_EVAL_REDIS_HOST: redis
+      CI_EVAL_QUEUE_BACKEND: celery
+    volumes:
+      - ./config:/app/config:ro
+
+volumes:
+  pg_data:
+  minio_data:

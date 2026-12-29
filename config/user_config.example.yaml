@@ -1,0 +1,20 @@
+# 用户平台与模型配置模板（复制为 config/user_config.yaml 后填写，切勿提交真实文件）
+# 运行 `python scripts/generate_settings.py` 生成 environment/settings.json
+
+git_platform:
+  cli_binary: "glab"
+  host: "https://git.example.com"
+  token: "CHANGE_ME"
+
+model_provider:
+  base_url: "https://llm-gateway.example.com/v1"
+  api_key: "CHANGE_ME"
+  model_name: "default-repair-model"
+  judge_model_name: "default-judge-model"
+
+codeagent:
+  login_endpoint: ""
+  username: ""
+  password: ""
+  denied_tools: []
+  extra_resources: []

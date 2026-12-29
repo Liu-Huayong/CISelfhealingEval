@@ -1,0 +1,72 @@
+# 服务基础设施配置模板（复制为 config/service.yaml 后填入真实值，切勿提交真实文件）
+
+database:
+  # backend 可选: "sqlite"（零外部依赖，适合本机开发/演练）或 "postgres"（生产推荐）
+  backend: "postgres"
+  host: "localhost"
+  port: 5432
+  name: "ci_eval"
+  user: "ci_eval_user"
+  password: "CHANGE_ME"
+  # 仅 backend=sqlite 时生效（相对工程根或绝对路径）
+  sqlite_path: "data/ci_eval.sqlite3"
+
+redis:
+  host: "localhost"
+  port: 6379
+  db: 0
+  password: ""
+
+s3:
+  # 默认对接 MinIO（兼容标准 S3 协议，自动使用 path-style 与 s3v4 签名）
+  enabled: true
+  endpoint_url: "http://localhost:9000"
+  # 容器内部上传用 http://minio:9000、宿主机浏览器下载用 http://localhost:9000 时可单独指定
+  public_endpoint_url: "http://localhost:9000"
+  bucket: "ci-eval-artifacts"
+  access_key: "CHANGE_ME"
+  secret_key: "CHANGE_ME"
+  region: "us-east-1"
+  # 首次上传/健康检查时若 Bucket 不存在则自动创建
+  ensure_bucket: true
+  # 动态签发预签名 URL 的有效期（秒）；数据库仅存 s3://bucket/key，避免历史链接过期
+  presign_expires_seconds: 3600
+
+queue:
+  # backend 可选: "celery"（生产推荐，需 Redis）或 "local"（单机线程池，零外部依赖）
+  backend: "celery"
+  concurrency: 2
+  eval_queue: "celery"
+  cleanup_queue: "cleanup"
+  visibility_timeout_seconds: 7200
+
+runtime:
+  # mode 可选: "docker"（真实容器评测）或 "mock"（框架自测演练，无需镜像与 Skill）
+  mode: "docker"
+  image_dir: "environment/image"
+  skills_dir: "environment/skills"
+  settings_file: "environment/settings.json"
+  # 评测容器资源配额与安全边界
+  container_cpus: "4.0"
+  container_memory: "8g"
+  container_pids_limit: 512
+  # Step 3 是否在干净的新容器中评估（推荐 true，避免 Step 2 脏环境污染评估结果）
+  clean_eval_container: true
+  # 禁止未就绪的占位 Skill 执行真实容器评测
+  allow_placeholder_skills: false
+
+timeouts:
+  step2_reproduce_heal_seconds: 2700
+  step3_patch_eval_seconds: 2400
+  task_soft_time_limit_seconds: 6300
+  task_hard_time_limit_seconds: 6600
+  # Worker 心跳间隔与失活判定阈值（彻底消除原 1h 与 110m 冲突）
+  heartbeat_interval_seconds: 30
+  heartbeat_stale_seconds: 300
+  # 处于 queued 状态超时的告警/清理阈值（防止 DB 与队列双写异常导致永久僵尸）
+  queued_stale_seconds: 86400
+
+paths:
+  tasks_jsonl: "tasks.jsonl"
+  evaluations_dir: "data/evaluations"
+  snapshot_cache_dir: "data/snapshots"

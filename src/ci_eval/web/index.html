@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CI 自愈评测与排障控制台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部状态栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>CI Self-Healing Eval</h1>
+          <p class="subtitle">离线自愈评测与排障工作台 v4.0</p>
+        </div>
+      </div>
+
+      <div class="health-bar" id="healthBar">
+        <span class="pill pill-muted">加载状态中...</span>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="toggle-inline">
+          <input type="checkbox" id="autoRefreshToggle" checked />
+          <span>自动刷新 (4s)</span>
+        </label>
+        <button class="btn btn-secondary" id="refreshNowBtn">立即刷新</button>
+        <button class="btn btn-primary" id="quickLaunchBtn">+ 发起评测</button>
+      </div>
+    </header>
+
+    <!-- 资产就绪度提醒（镜像或 Skill 尚未补齐时自动展示） -->
+    <div class="readiness-banner hidden" id="readinessBanner"></div>
+
+    <!-- 主体导航 + 内容区 -->
+    <div class="workspace">
+      <nav class="sidebar">
+        <button class="nav-item active" data-view="batches">
+          <span>批次看板</span>
+          <span class="nav-badge" id="navBatchCount">0</span>
+        </button>
+        <button class="nav-item" data-view="tasks">
+          <span>任务与排障</span>
+          <span class="nav-badge" id="navTaskCount">0</span>
+        </button>
+        <button class="nav-item" data-view="launch">
+          <span>发起评测</span>
+          <span class="nav-badge" id="navSampleCount">0</span>
+        </button>
+
+        <div class="sidebar-footer">
+          <div class="sidebar-meta" id="runtimeModeBox">模式: -</div>
+          <a href="/docs" target="_blank" class="sidebar-link">OpenAPI 文档 ↗</a>
+        </div>
+      </nav>
+
+      <main class="main-content">
+        <!-- 视图 1：批次看板 -->
+        <section class="view active" id="view-batches">
+          <div class="kpi-grid" id="batchKpiGrid"></div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2>评测批次列表</h2>
+              <span class="muted" id="batchListMeta">共 0 个批次</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>批次名称</th>
+                    <th>模型 / 元数据</th>
+                    <th>样本数 / 任务数</th>
+                    <th>状态分布</th>
+                    <th>完成率</th>
+                    <th>平均分</th>
+                    <th>总 Token</th>
+                    <th>创建时间</th>
+                  </tr>
+                </thead>
+                <tbody id="batchTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel hidden" id="batchDetailPanel">
+            <div class="panel-header">
+              <div>
+                <h2 id="batchDetailTitle">批次详情</h2>
+                <p class="muted mono" id="batchDetailSubtitle"></p>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="closeBatchDetailBtn">收起</button>
+            </div>
+            <div class="batch-samples-bar" id="batchSamplesBar"></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>任务 ID</th>
+                    <th>样本 ID</th>
+                    <th>分类</th>
+                    <th>Run</th>
+                    <th>状态</th>
+                    <th>当前/失败步骤</th>
+                    <th>Verdict</th>
+                    <th>得分</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="batchTasksTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 视图 2：任务列表与在线排障器 -->
+        <section class="view" id="view-tasks">
+          <div class="tasks-layout">
+            <div class="panel tasks-list-panel">
+              <div class="panel-header">
+                <h2>评测任务</h2>
+                <div class="filter-row">
+                  <select id="taskStatusFilter" class="input-sm">
+                    <option value="">全部状态</option>
+                    <option value="queued">queued</option>
+                    <option value="running">running</option>
+                    <option value="success">success</option>
+                    <option value="failed">failed</option>
+                    <option value="cancelled">cancelled</option>
+                  </select>
+                  <input
+                    type="text"
+                    id="taskSearchInput"
+                    class="input-sm"
+                    placeholder="搜索样本 / 任务ID / 批次ID"
+                  />
+                </div>
+              </div>
+              <div class="task-card-list" id="taskCardList"></div>
+            </div>
+
+            <div class="panel inspector-panel" id="taskInspector">
+              <div class="empty-state">
+                <h3>选择一个任务开始排障</h3>
+                <p class="muted">
+                  点击左侧任务列表或批次明细中的「排查」按钮，即可查看 5 阶段耗时、错误诊断、
+                  17 项核心指标以及 <code>pipeline.log</code> / <code>error.log</code> /
+                  <code>debug.log</code> / <code>ai_fix.patch</code>。
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 视图 3：发起评测（整批 / 单任务） -->
+        <section class="view" id="view-launch">
+          <div class="launch-grid">
+            <div class="panel">
+              <div class="panel-header">
+                <h2>1. 选择评测样本</h2>
+                <div class="filter-row">
+                  <input type="text" id="sampleFilterInput" class="input-sm" placeholder="筛选样本/分类/语言" />
+                  <button class="btn btn-secondary btn-sm" id="selectAllSamplesBtn">全选</button>
+                  <button class="btn btn-secondary btn-sm" id="clearSamplesBtn">清空</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 36px;"></th>
+                      <th>样本 ID</th>
+                      <th>分类 / 子类</th>
+                      <th>语言 / 框架</th>
+                      <th>Commit</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sampleTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2>2. 评测参数配置</h2>
+              </div>
+              <form id="launchForm" class="launch-form">
+                <div class="form-group">
+                  <label>触发模式</label>
+                  <div class="radio-group">
+                    <label><input type="radio" name="launchMode" value="batch" checked /> 整批触发（推荐，自动建 eval_batch）</label>
+                    <label><input type="radio" name="launchMode" value="single" /> 单任务触发（仅选中第 1 条）</label>
+                  </div>
+                </div>
+
+                <div class="form-group" id="batchNameGroup">
+                  <label for="batchNameInput">批次名称 *</label>
+                  <input type="text" id="batchNameInput" class="input" required />
+                </div>
+
+                <div class="form-group">
+                  <label for="modelNameInput">被测模型名称</label>
+                  <input type="text" id="modelNameInput" class="input" placeholder="例如: gemini-pro / claude-sonnet" />
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="skillVersionInput">Skill 版本标签</label>
+                    <input type="text" id="skillVersionInput" class="input" placeholder="例如: v1.0 / placeholder" />
+                  </div>
+                  <div class="form-group">
+                    <label for="repeatCountInput">重复次数 (pass@k)</label>
+                    <input type="number" id="repeatCountInput" class="input" min="1" max="20" value="1" />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="batchDescInput">备注说明</label>
+                  <input type="text" id="batchDescInput" class="input" placeholder="可选：记录本次实验改动点" />
+                </div>
+
+                <div class="form-group">
+                  <label class="toggle-inline">
+                    <input type="checkbox" id="keepContainerInput" />
+                    <span>保留评测容器（keep_container=true，仅现场排障时勾选）</span>
+                  </label>
+                </div>
+
+                <div class="form-summary" id="launchSummary">已选 0 个样本</div>
+
+                <button type="submit" class="btn btn-primary btn-block" id="submitLaunchBtn">
+                  立即提交评测
+                </button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ci-selfhealing-eval"
+version = "0.4.0"
+description = "Offline evaluation framework for AI CI self-healing agents"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0,<1.0",
+    "uvicorn>=0.30.0,<1.0",
+    "pydantic>=2.7.0,<3.0",
+    "PyYAML>=6.0,<7.0",
+    "httpx>=0.27.0,<1.0",
+]
+
+[project.optional-dependencies]
+prod = [
+    "psycopg[binary]>=3.2.0,<4.0",
+    "celery>=5.4.0,<6.0",
+    "redis>=5.0.0,<6.0",
+    "boto3>=1.34.0,<2.0",
+]
+dev = [
+    "pytest>=8.3.0,<9.0",
+    "ruff>=0.9.0,<1.0",
+    "mypy>=1.14.0,<2.0",
+]
+
+[project.scripts]
+ci-eval-metrics = "ci_eval.pipeline.step4_collect_metrics:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ci_eval = ["web/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+disable_error_code = ["import-untyped"]

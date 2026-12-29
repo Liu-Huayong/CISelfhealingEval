@@ -1,0 +1,55 @@
+# === Python & Virtual Environments ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# === Sensitive Configs & Credentials (NEVER commit) ===
+config/service.yaml
+config/user_config.yaml
+config/*.local.yaml
+config/*.secret.yaml
+environment/settings.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# === Large Offline Images & Archives ===
+environment/image/*.tar
+environment/image/*.tar.gz
+environment/image/*.tgz
+environment/image/*.tar.zst
+
+# === Runtime Artifacts, Local DBs & Logs ===
+data/
+logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+celerybeat-schedule*
+*.pid
+
+# === IDE & OS Junk ===
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
